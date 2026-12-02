@@ -196,12 +196,12 @@ export function UpdateNotice() {
                 onClick={() => void openRelease()}
               >
                 <ExternalLink size={14} aria-hidden="true" />
-                {opening ? "Opening…" : update ? "Download macOS update" : "View releases"}
+                {opening ? "Opening…" : update ? "Download & quit" : "View releases"}
               </button>
             </div>
             {update && (
               <p className="updates-instructions">
-                Download the DMG, quit Natalie, then replace it in Applications.
+                Natalie quits after opening the release in your browser. Download the DMG and replace Natalie in Applications.
               </p>
             )}
             {update?.notes && (

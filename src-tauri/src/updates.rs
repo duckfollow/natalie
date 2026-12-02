@@ -92,7 +92,7 @@ pub async fn check_for_updates(app: tauri::AppHandle) -> Result<Option<Available
     Ok(newest_release(&app.package_info().version, releases))
 }
 #[tauri::command]
-pub async fn open_release_page(url: Option<String>) -> Result<(), String> {
+pub async fn open_release_page(app: tauri::AppHandle, url: Option<String>) -> Result<(), String> {
     let Some(url) = url else {
         return open_browser(RELEASES_PAGE.into()).await;
     };
@@ -102,7 +102,9 @@ pub async fn open_release_page(url: Option<String>) -> Result<(), String> {
     if Version::parse(tag.strip_prefix('v').unwrap_or(tag)).is_err() {
         return Err("Invalid release version.".into());
     }
-    open_browser(url).await
+    open_browser(url).await?;
+    app.exit(0);
+    Ok(())
 }
 #[tauri::command]
 pub async fn open_related_project(project: String) -> Result<(), String> {

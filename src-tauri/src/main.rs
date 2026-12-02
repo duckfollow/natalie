@@ -1412,7 +1412,7 @@ fn perform(root: Option<String>, action: Action) -> Result<Response, String> {
                     git(root, &["push", "--set-upstream", "--", &remote, &refspec])?;
                 }
                 Action::Branch { name, start } => {
-                    let mut args = vec!["branch", "--", &name];
+                    let mut args = vec!["switch", "--no-overwrite-ignore", "-c", &name, "--"];
                     if let Some(hash) = start.as_deref() {
                         validate_commit_hash(hash)?;
                         args.push(hash);
@@ -2694,6 +2694,18 @@ mod tests {
         };
         assert_eq!(local.branch, "main");
         assert_eq!(local.head, committed.head);
+        let Response::Snapshot(from_head) = perform(
+            Some(local.root.clone()),
+            Action::Branch {
+                name: "from-head".into(),
+                start: None,
+            },
+        )
+        .unwrap() else {
+            panic!("Expected new branch snapshot");
+        };
+        assert_eq!(from_head.branch, "from-head");
+        assert_eq!(from_head.head, local.head);
         let hash = remote.hash.clone();
         let Response::Snapshot(detached) = perform(
             Some(local.root.clone()),
@@ -2704,14 +2716,18 @@ mod tests {
         };
         assert_eq!(detached.branch, "Detached HEAD");
         assert_eq!(detached.head.as_deref(), Some(hash.as_str()));
-        perform(
+        let Response::Snapshot(created) = perform(
             Some(local.root.clone()),
             Action::Branch {
                 name: "from-detached".into(),
                 start: Some(hash.clone()),
             },
         )
-        .unwrap();
+        .unwrap() else {
+            panic!("Expected new branch snapshot");
+        };
+        assert_eq!(created.branch, "from-detached");
+        assert_eq!(created.head.as_deref(), Some(hash.as_str()));
         assert_eq!(
             git(folder, &["rev-parse", "refs/heads/from-detached"])
                 .unwrap()

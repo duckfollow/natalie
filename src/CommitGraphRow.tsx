@@ -1,5 +1,5 @@
-import { Crown } from "lucide-react";
-import { Fragment } from "react";
+import { Crown, Tag } from "lucide-react";
+import { Fragment, type CSSProperties } from "react";
 import type { layoutHistory } from "./history-graph";
 
 const laneColors = [
@@ -20,8 +20,19 @@ const lightLaneColors = [
   "#775719",
   "#3e702c",
 ];
+function tagColor(name: string, colors: readonly string[]) {
+  let hash = 0;
+  for (const character of name) {
+    hash = (Math.imul(hash, 31) + character.codePointAt(0)!) >>> 0;
+  }
+  return colors[hash % colors.length];
+}
+
 const laneStep = 28;
 export const lanePadding = 17;
+const tagLaneGap = 24;
+export const graphTagGutter = 136 + tagLaneGap;
+export const compactGraphTagGutter = 96 + tagLaneGap;
 export const laneX = (lane: number, compact = false) => lanePadding + lane * (compact ? 18 : laneStep);
 
 export function CommitGraphRow({
@@ -30,6 +41,8 @@ export function CommitGraphRow({
   author,
   theme,
   compact,
+  tagGutter = 0,
+  tags,
   localOnly,
   incoming = false,
   incomingForPull = false,
@@ -47,6 +60,8 @@ export function CommitGraphRow({
   width: number;
   author: string;
   compact: boolean;
+  tagGutter?: number;
+  tags?: string[];
   localOnly: boolean;
   incoming?: boolean;
   incomingForPull?: boolean;
@@ -64,7 +79,10 @@ export function CommitGraphRow({
   const colors = theme === "light" ? lightLaneColors : laneColors;
   const nodeColor = colors[row.color % colors.length];
   const halfRow = compact ? 16 : 38;
-  const graphWidth = laneX(width - 1, compact) + lanePadding;
+  const graphWidth = tagGutter + laneX(width - 1, compact) + lanePadding;
+  const nodeX = laneX(row.index, compact);
+  const tagLabel = tags?.join(", ");
+  const firstTagColor = tags?.length ? tagColor(tags[0], colors) : undefined;
   const initials = author
     .trim()
     .split(/\s+/)
@@ -79,7 +97,8 @@ export function CommitGraphRow({
       aria-hidden="true"
       style={{ width: graphWidth, height: halfRow * 2 }}
     >
-      <svg width={graphWidth} height={halfRow * 2} fill="none" strokeLinejoin="round">
+      <svg width={graphWidth} height={halfRow * 2}
+        viewBox={`${-tagGutter} 0 ${graphWidth} ${halfRow * 2}`} fill="none" strokeLinejoin="round">
         {row.edges.map((edge, index) => {
           const from = laneX(edge.from, compact);
           const to = laneX(edge.to, compact);
@@ -124,12 +143,34 @@ export function CommitGraphRow({
           );
         })}
       </svg>
+      {tagLabel && (
+        <span className="commit-graph-tag-row"
+          style={{ right: graphWidth - tagGutter - nodeX, color: firstTagColor }}>
+          <span className="commit-ref commit-graph-tag" data-kind="tag"
+            style={{
+              maxWidth: tagGutter - tagLaneGap - 4,
+              "--ref-color": firstTagColor,
+            } as CSSProperties}
+            title={tagLabel}>
+            <Tag size={12} aria-hidden="true" />
+            <span>
+              {tags?.map((tag, index) => (
+                <Fragment key={tag}>
+                  {index > 0 && ", "}
+                  <span style={{ color: tagColor(tag, colors) }}>{tag}</span>
+                </Fragment>
+              ))}
+            </span>
+          </span>
+          <span className="commit-tag-connector" />
+        </span>
+      )}
       <span
         className={`commit-dot${row.isMerge ? " commit-dot-merge" : ""}${incoming ? " commit-dot-incoming" : ""}`}
         data-incoming-for-pull={incomingForPull || undefined}
         data-branch-pull-preview={pullPreviewBranch && incomingBranches.includes(pullPreviewBranch) ? true : undefined}
         style={{
-          left: laneX(row.index, compact),
+          left: tagGutter + nodeX,
           background: (localOnly || incoming) ? (compact ? "var(--surface)" : "var(--panel)") : nodeColor,
           border: localOnly || incoming ? `2px solid ${nodeColor}` : undefined,
           color: localOnly || incoming ? nodeColor : undefined,

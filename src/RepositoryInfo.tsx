@@ -31,9 +31,9 @@ const examples = {
     after: [1, 3],
   },
   Branch: {
-    description: "Create a named branch at a commit so you can work on a separate line of history.",
+    description: "Create a named branch at a commit and switch to it.",
     before: ["Current commit", "New branch"],
-    after: ["Current commit", "Branch created"],
+    after: ["Current commit", "New branch checked out"],
   },
   Merge: {
     description: "Combine the current branch with the selected branch and keep both histories.",
@@ -119,7 +119,7 @@ function ActionIllustration({ example, played }: { example: "Stash" | "Origin" |
 type GraphExample = Exclude<Example, "Stash" | "Origin" | "Authentication">;
 const graphScenarios: Record<GraphExample, { source: string; target: string; before: [string, string]; after: [string, string]; action: string; note: string }> = {
   Commit: { source: "Staging area", target: "Local branch", before: ["2 staged files", "main · Commit A"], after: ["Staging area cleared", "main · New commit B"], action: "Create commit", note: "A commit saves staged changes locally. Push publishes it later." },
-  Branch: { source: "Current branch", target: "New branch", before: ["main · Commit B", "feature does not exist"], after: ["main · Commit B", "feature · Commit B"], action: "Create reference", note: "A branch is a named reference. Creating one does not duplicate your files or commits." },
+  Branch: { source: "Current branch", target: "New branch", before: ["main · Commit B", "feature does not exist"], after: ["main · Commit B", "feature · Commit B"], action: "Create and switch", note: "A branch is a named reference. Creating one does not duplicate your files or commits." },
   Merge: { source: "Current branch", target: "Selected branch", before: ["main · Commit B", "feature · Commit C"], after: ["main · Merge commit M", "feature · Commit C"], action: "Join histories", note: "The merge commit has two parents. Conflicting edits may need to be resolved." },
   Fetch: { source: "Remote server", target: "Tracking reference", before: ["Server has B and C", "origin/main · Commit A"], after: ["Server unchanged", "origin/main · Commit C"], action: "Update references", note: "Fetch discovers remote commits. Your local branch and working files stay unchanged." },
   Pull: { source: "Remote branch", target: "Local branch", before: ["origin/main · Commit C", "main · Commit A"], after: ["origin/main · Commit C", "main · Commit C"], action: "Fast-forward", note: "Fast-forward moves main to the remote tip. Diverged branches need merge or rebase." },

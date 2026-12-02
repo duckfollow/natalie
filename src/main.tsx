@@ -47,7 +47,7 @@ import { createPortal } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { invoke } from "@tauri-apps/api/core";
 import { open, confirm } from "@tauri-apps/plugin-dialog";
-import { CommitGraphRow, lanePadding, laneX } from "./CommitGraphRow";
+import { CommitGraphRow, compactGraphTagGutter, graphTagGutter, lanePadding, laneX } from "./CommitGraphRow";
 import { layoutHistory, type Commit } from "./history-graph";
 import { splitDiff } from "./diff-model";
 import {
@@ -1110,7 +1110,7 @@ function App() {
   const graphHead = repo?.head;
   const hasPendingPick = pendingPicks.length > 0;
   const pendingPickSubject = hasPendingPick ? message.trim().split("\n")[0] || "Pending commit" : "";
-  const { graphCommits, graph } = useMemo(() => {
+  const { graphCommits, graph, tagsByCommit } = useMemo(() => {
     const rows = view === "search" && query
       ? (commits ?? []).filter((commit) =>
           `${commit.subject} ${commit.author} ${commit.hash} ${commit.refs}`.toLowerCase().includes(query),
@@ -1131,11 +1131,20 @@ function App() {
         incoming_branches: [],
       });
     }
-    return { graphCommits: rows, graph: layoutHistory(rows) };
+    const tagsByCommit = new Map<string, string[]>();
+    if (view === "history") {
+      for (const { hash, refs } of rows) {
+        const tags = refs.split(", ").filter((ref) => ref.startsWith("tag: ")).map((ref) => ref.slice(5));
+        if (tags.length) tagsByCommit.set(hash, tags);
+      }
+    }
+    return { graphCommits: rows, graph: layoutHistory(rows), tagsByCommit };
   }, [commits, graphHead, hasPendingPick, pendingPickSubject, query, remoteHash, view]);
 
   const history = view === "history";
-  const graphWidth = laneX(graph.width - 1) + lanePadding;
+  const tagGutter = tagsByCommit.size ? graphTagGutter : 0;
+  const compactTagGutter = tagsByCommit.size ? compactGraphTagGutter : 0;
+  const graphWidth = tagGutter + laneX(graph.width - 1) + lanePadding;
   const graphThreshold = Math.max(180, graphWidth + 122);
   const historyWidth = root ? historyWidths[root] : undefined;
   const graphOnly = history && historyWidth != null && historyWidth < graphThreshold;
@@ -1305,7 +1314,12 @@ function App() {
           ).map(({ hash }) => hash));
           setGraphSync(hashes.size ? { root: next.root, hashes } : null);
         }
-        if ("kind" in action && (action.kind === "checkout_remote" || action.kind === "checkout_branch" || action.kind === "checkout_commit")) {
+        if ("kind" in action && (
+          action.kind === "branch" ||
+          action.kind === "checkout_remote" ||
+          action.kind === "checkout_branch" ||
+          action.kind === "checkout_commit"
+        )) {
           if (next.head && (repo?.head !== next.head || repo?.branch !== next.branch)) {
             setCheckoutPulse(null);
             pendingCheckoutPulse.current = { root: next.root, hash: next.head, id: Date.now() };
@@ -1804,7 +1818,7 @@ function App() {
                     pull: "Pull completed.",
                     push: "Push completed.",
                     publish_branch: "Branch published and upstream set.",
-                    branch: "Branch created.",
+                    branch: "Branch created and checked out.",
                     rename_branch: "Branch renamed.",
                     tag: "Tag created.",
                     merge: "Merge completed.",
@@ -1938,8 +1952,8 @@ function App() {
           data-list={listVisible ? (graphOnly ? "graph" : "open") : "closed"}
           data-resizing-diff={resizingDiff}
           style={{
-            "--graph-list-width": `${laneX(graph.width - 1, true) + lanePadding + 20}px`,
-            "--history-list-width": view === "history" ? `${laneX(graph.width - 1) + lanePadding + 245}px` : undefined,
+            "--graph-list-width": `${compactTagGutter + laneX(graph.width - 1, true) + lanePadding + 20}px`,
+            "--history-list-width": view === "history" ? `${graphWidth + 245}px` : undefined,
             "--preferred-list-width": preferredWidth == null ? undefined : `${preferredWidth}px`,
           } as CSSProperties}
         >
@@ -2192,11 +2206,11 @@ function App() {
                   if (commit.hash === previewHash) {
                     const description = `${pendingPicks.length} staged cherry-pick${pendingPicks.length === 1 ? "" : "s"}`;
                     return (
-                      <button type="button" {...graphMenuEvents(commit)} key={previewHash} title={`Pending commit · ${description}`}
+                      <button type="button" {...graphMenuEvents(commit)} key={previewHash} style={!graphOnly ? { minWidth: graphWidth + 122 } : undefined} title={`Pending commit · ${description}`}
                         aria-label={`Review pending commit · ${description}`}
                         onClick={() => pendingPickDialog.current?.showModal()}>
                         <CommitGraphRow row={graph.rows[index]} width={graph.width} compact={graphOnly}
-                          localOnly isHead={false} author="" theme={theme} />
+                          tagGutter={graphOnly ? compactTagGutter : tagGutter} localOnly isHead={false} author="" theme={theme} />
                         {!graphOnly && <span className="commit-details">
                           <strong>Pending commit</strong>
                           <small className="commit-meta">{description} · View sources</small>
@@ -2204,6 +2218,8 @@ function App() {
                       </button>
                     );
                   }
+                  const tags = tagsByCommit.get(commit.hash);
+                  const graphTagLabel = tags?.length ? ` · Tags: ${tags.join(", ")}` : "";
                   const incomingLabel = commit.incoming ? "Incoming · " : "";
                   const pickOrder = pendingPicks.findIndex((pick) => pick.hash === commit.hash) + 1;
                   return (
@@ -2220,15 +2236,15 @@ function App() {
                       data-pending-pick={pickOrder || undefined}
                       data-head={commit.hash === repo.head ? "true" : undefined}
                       aria-current={commit.hash === repo.head ? "true" : undefined}
-                      aria-label={graphOnly ? `${incomingLabel}${commit.subject || "Untitled commit"} · ${commit.hash.slice(0, 7)}` : undefined}
-                      title={graphOnly ? `${commit.hash === repo.head ? "HEAD · " : ""}${incomingLabel}${commit.subject || "Untitled commit"} · ${commit.hash.slice(0, 7)}` : undefined}
+                      aria-label={graphOnly ? `${incomingLabel}${commit.subject || "Untitled commit"} · ${commit.hash.slice(0, 7)}${graphTagLabel}` : undefined}
+                      title={graphOnly ? `${commit.hash === repo.head ? "HEAD · " : ""}${incomingLabel}${commit.subject || "Untitled commit"} · ${commit.hash.slice(0, 7)}${graphTagLabel}` : undefined}
                       aria-pressed={
                         selection?.kind === "show" &&
                         selection.hash === commit.hash
                       }
                       style={
                         view === "history" && !graphOnly
-                          ? { minWidth: laneX(graph.width - 1) + lanePadding + 122 }
+                          ? { minWidth: graphWidth + 122 }
                           : undefined
                       }
                       onClick={() => {
@@ -2244,6 +2260,8 @@ function App() {
                           row={graph.rows[index]}
                           width={graph.width}
                           compact={graphOnly}
+                          tagGutter={graphOnly ? compactTagGutter : tagGutter}
+                          tags={tags}
                           localOnly={commit.local_only}
                           incoming={commit.incoming}
                           incomingForPull={commit.incoming_for_pull}

@@ -509,7 +509,7 @@ export function GitToolbar({
                   : prompt === "Tag"
                     ? <><Tag size={14} aria-hidden="true" /> Create tag</>
                     : prompt === "Branch"
-                    ? <><Plus size={14} aria-hidden="true" /> Create branch</>
+                    ? <><Plus size={14} aria-hidden="true" /> Create and switch</>
                     : prompt === "Merge"
                       ? <><GitMerge size={14} aria-hidden="true" /> Merge branches</>
                       : <><Layers3 size={14} aria-hidden="true" /> Stash changes</>}

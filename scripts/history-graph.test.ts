@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { layoutHistory, type Commit } from "../src/history-graph.ts";
+import { historyContributors, layoutHistory, type Commit } from "../src/history-graph.ts";
 
 function commit(hash: string, parents: string[], flags: Partial<Commit> = {}): Commit {
   return { hash, parents, author: "Test", date: "", subject: hash, refs: "",
@@ -32,4 +32,14 @@ test("existing local-only and incoming styles remain dashed without an origin-on
   }
   const graph = layoutHistory([commit("tip", ["base"]), commit("base", [])]);
   assert.ok(graph.rows[0].edges.every(edge => !edge.dashed));
+});
+
+test("contributors use the newest loaded commit per identity even outside date order", () => {
+  const commits = [
+    commit("older", [], { author: "A. Example", author_email: "AUTHOR@example.com", date: "2026-12-01T06:00:00Z" }),
+    commit("same-name", [], { author: "Alex Example", author_email: "second@example.com", date: "2026-12-01T07:00:00Z" }),
+    commit("newest", [], { author: "Alex Example", author_email: "author@example.com", date: "2026-12-01T15:00:00+07:00" }),
+    commit("pending", [], { author: "" }),
+  ];
+  assert.deepEqual(historyContributors(commits).map(({ commit }) => commit.hash), ["newest", "same-name"]);
 });

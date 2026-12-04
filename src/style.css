@@ -1643,6 +1643,24 @@ button.image-preview-canvas:hover:not(:disabled) {
   gap: 5px;
   white-space: nowrap;
 }
+.diff-contributor-navigation {
+  display: inline-flex;
+  flex: none;
+  gap: 2px;
+}
+.diff-panel > header .diff-contributor-navigation button {
+  display: grid;
+  place-items: center;
+  width: 25px;
+  height: 25px;
+  padding: 0;
+}
+.diff-panel > header .diff-contributor-navigation button[aria-disabled="true"] {
+  opacity: .45;
+  cursor: default;
+  background: transparent;
+}
+
 .diff-commit-menu {
   position: relative;
   flex: none;
@@ -2091,7 +2109,28 @@ button.image-preview-canvas:hover:not(:disabled) {
 :root[data-theme="light"] .commit-ref[data-kind="tag"] {
   --ref-color: #79510c;
 }
-.commit-graph-tag-row {
+.contributor-avatar {
+  --contributor-color: hsl(var(--contributor-hue) 74% 78%);
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--contributor-color);
+  color: #171923;
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 1;
+}
+:root[data-theme="light"] .contributor-avatar {
+  --contributor-color: hsl(var(--contributor-hue) 55% 35%);
+  color: #fff;
+}
+.graph-contributor-row {
+  --graph-badge-background: #7d2024;
+  --graph-badge-border: #a73b3e;
+  --graph-badge-text: #fff1ef;
   position: absolute;
   left: 4px;
   top: 50%;
@@ -2100,18 +2139,75 @@ button.image-preview-canvas:hover:not(:disabled) {
   transform: translateY(-50%);
   pointer-events: none;
 }
-.commit-graph-tag.commit-ref {
-  pointer-events: auto;
-  gap: 5px;
-  padding: 2px 6px;
-  font-size: 11px;
-  line-height: 16px;
+:root[data-theme="light"] .graph-contributor-row {
+  --graph-badge-background: #f9d8d6;
+  --graph-badge-border: #d68b87;
+  --graph-badge-text: #6c2024;
 }
-.commit-tag-connector {
+.graph-commit-labels {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 6px;
+}
+.graph-commit-tags {
+  display: flex;
+  flex: 0 1 auto;
+  gap: 3px;
+  min-width: 0;
+  overflow: hidden;
+  pointer-events: auto;
+}
+.graph-contributor-label + .graph-commit-tags { max-width: 55%; }
+.graph-commit-badge {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  min-height: 24px;
+  gap: 5px;
+  padding: 3px 9px;
+  border: 1px solid var(--graph-badge-border);
+  border-radius: 4px;
+  background: var(--graph-badge-background);
+  color: var(--graph-badge-text);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.2;
+  pointer-events: auto;
+}
+.graph-commit-tag {
+  flex: 0 1 auto;
+  min-width: 34px;
+}
+.graph-commit-tag-count {
+  flex: none;
+  padding-inline: 5px;
+}
+.graph-commit-badge > svg { flex: none; }
+.graph-commit-badge > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.graph-contributor-label {
+  --graph-badge-background: #23477a;
+  --graph-badge-border: #456da7;
+  --graph-badge-text: #edf4ff;
+}
+:root[data-theme="light"] .graph-contributor-label {
+  --graph-badge-background: #dce9fb;
+  --graph-badge-border: #8baad4;
+  --graph-badge-text: #203f70;
+}
+.graph-contributor-label .contributor-avatar {
+  width: 16px;
+  height: 16px;
+}
+.graph-contributor-connector {
   flex: 1;
   height: 1px;
-  background: currentColor;
-  opacity: 0.65;
+  background: var(--muted);
+  opacity: 0.55;
 }
 .commit-ref[data-kind="current"] {
   font-weight: 700;
@@ -3204,7 +3300,89 @@ button.image-preview-canvas:hover:not(:disabled) {
   .commit-author-inline { transition: color 160ms ease; }
 }
 
-.repo-footer-tools { display: flex; flex: none; align-items: center; gap: 6px; padding: 8px 4px 0; margin-top: 6px; border-top: 1px solid var(--line); }
+.repo-footer { flex: none; margin-top: 6px; border-top: 1px solid var(--line); }
+.repo-contributors {
+  display: flex;
+  flex: none;
+  min-width: 0;
+  padding: 6px 12px 8px;
+}
+.repo-contributors-stack {
+  --contributor-button-size: 26px;
+  --contributor-overlap: 4px;
+  display: flex;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  align-items: center;
+  margin-inline-start: auto;
+  padding: 3px 5px 3px 9px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+}
+.repo-contributor-viewport {
+  flex: 0 1 auto;
+  width: calc(var(--contributor-button-size) + (var(--shown-contributor-count) - 1) * (var(--contributor-button-size) - var(--contributor-overlap)));
+  min-width: 0;
+  overflow: hidden;
+  scrollbar-width: none;
+  transition: width 220ms ease;
+}
+.repo-contributor-viewport::-webkit-scrollbar { display: none; }
+.repo-contributor-viewport[data-expanded="true"] { overflow-x: auto; }
+.repo-contributor-viewport:is([data-fade-start], [data-fade-end]) {
+  mask-image: linear-gradient(to right,
+    var(--contributor-fade-start, #000), #000 var(--contributor-fade-start-width, 0px),
+    #000 calc(100% - var(--contributor-fade-end-width, 0px)), var(--contributor-fade-end, #000));
+}
+.repo-contributor-viewport[data-fade-start] {
+  --contributor-fade-start: transparent;
+  --contributor-fade-start-width: 14px;
+}
+.repo-contributor-viewport[data-fade-end] {
+  --contributor-fade-end: transparent;
+  --contributor-fade-end-width: 14px;
+}
+.repo-contributor-viewport > div {
+  display: flex;
+  width: max-content;
+}
+.repo-contributors-label {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 5px;
+  margin-inline-end: 7px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.repo-contributors-label > svg { color: var(--accent); }
+.repo-contributors-toggle {
+  padding: 3px 0;
+  border: 0;
+  background: transparent;
+}
+.repo-contributors-toggle:is(:hover, :focus-visible) { color: var(--text); }
+@media (prefers-reduced-motion: reduce) {
+  .repo-contributor-viewport { transition: none; }
+}
+.repo-contributor {
+  position: relative;
+  flex: none;
+  padding: 1px;
+  border: 1px solid var(--surface);
+  border-radius: 50%;
+  background: var(--surface);
+}
+.repo-contributor + .repo-contributor { margin-inline-start: calc(-1 * var(--contributor-overlap)); }
+.repo-contributor:hover:not(:disabled) { background: var(--surface); }
+.repo-contributor:is(:hover, :focus-visible) .contributor-avatar {
+  box-shadow: inset 0 0 0 1px currentColor;
+}
+.repo-footer-tools { display: flex; align-items: center; gap: 6px; padding: 6px 4px 0; }
 .repo-footer-tools .repo-info { flex: 1; min-width: 0; margin: 0; padding: 0; border: 0; }
 .repo-settings-trigger { display: grid; place-items: center; flex: none; width: 34px; height: 34px; padding: 0; border-color: transparent; background: transparent; color: var(--muted); }
 .repo-settings-trigger:hover { color: var(--accent); background: var(--active); }
@@ -3348,6 +3526,18 @@ button.image-preview-canvas:hover:not(:disabled) {
 .repo-nav-items .repo-stash-row:hover { background: var(--active); color: var(--text); }
 .repo-stash-row:hover .repo-stash-icon { color: var(--accent); }
 .repo-stash-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .history button[data-contributor-arrived] .commit-dot::after {
+    content: "";
+    position: absolute;
+    inset: -4px;
+    border: 1px solid var(--accent);
+    border-radius: inherit;
+    pointer-events: none;
+    animation: commit-checkout-arrive 1050ms ease-out both;
+  }
+}
 
 .commit-checkout-pulse { position: absolute; inset: -3px; border: 1px solid var(--head-gold, #e8c88e); border-radius: inherit; opacity: 0; pointer-events: none; }
 @keyframes commit-checkout-arrive {

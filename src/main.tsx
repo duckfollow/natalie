@@ -9,6 +9,8 @@ import {
   ArrowDownToLine,
   TriangleAlert,
   ChevronRight,
+  ChevronUp,
+  ChevronDown,
   Ellipsis,
   CircleCheck,
   Cloud,
@@ -47,8 +49,9 @@ import { createPortal } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { invoke } from "@tauri-apps/api/core";
 import { open, confirm } from "@tauri-apps/plugin-dialog";
-import { CommitGraphRow, compactGraphTagGutter, graphTagGutter, lanePadding, laneX } from "./CommitGraphRow";
-import { layoutHistory, type Commit } from "./history-graph";
+import { ContributorStrip } from "./ContributorStrip";
+import { CommitGraphRow, compactGraphContributorGutter, graphContributorGutter, lanePadding, laneX } from "./CommitGraphRow";
+import { contributorIdentity, historyContributors, layoutHistory, type Commit } from "./history-graph";
 import { splitDiff } from "./diff-model";
 import {
   RepositorySidebar,
@@ -954,8 +957,16 @@ function App() {
   } | null>(null);
   const older = olderHistory?.base === firstPage ? olderHistory : null;
   const commits = older?.commits ?? firstPage;
+  const contributorCommits = remoteHash ? repo?.commits : commits;
+  const contributors = useMemo(() => historyContributors(contributorCommits ?? []), [contributorCommits]);
   const canLoadOlder = (firstPage?.length ?? 0) === 100 && !older?.done;
-  const [historyScroll, setHistoryScroll] = useState<{ hash: string } | null>(null);
+  const [historyScroll, setHistoryScroll] = useState<{ hash: string; highlight?: boolean; keepFocus?: boolean } | null>(null);
+  const [contributorArrival, setContributorArrival] = useState<{ root: string; hash: string } | null>(null);
+  useEffect(() => {
+    if (!contributorArrival) return;
+    const timer = window.setTimeout(() => setContributorArrival(null), 1200);
+    return () => window.clearTimeout(timer);
+  }, [contributorArrival]);
   const historyEnd = useRef<HTMLDivElement>(null);
   const historyTarget = selection?.kind === "show" && selection.hash === historyScroll?.hash
     ? historyScroll
@@ -1046,6 +1057,19 @@ function App() {
   const selectedCommit = diffSelection?.kind === "show"
     ? commits?.find(({ hash }) => hash === diffSelection.hash)
     : undefined;
+  const activeCommitHash = selection?.kind === "show" ? selection.hash : undefined;
+  const contributorNavigation = useMemo(() => {
+    if (view !== "history" || !activeCommitHash || !commits) return null;
+    const current = commits.find(({ hash }) => hash === activeCommitHash);
+    if (!current) return null;
+    const identity = contributorIdentity(current);
+    if (!identity) return null;
+    const byContributor = commits.filter((commit) => contributorIdentity(commit) === identity)
+      .sort((a, b) => Date.parse(b.date) - Date.parse(a.date));
+    if (byContributor.length < 2) return null;
+    const index = byContributor.findIndex(({ hash }) => hash === current.hash);
+    return { name: current.author, newer: byContributor[index - 1], older: byContributor[index + 1] };
+  }, [view, activeCommitHash, commits]);
   const cancelHistoryScroll = useRef<(() => void) | null>(null);
   useLayoutEffect(() => () => { cancelHistoryScroll.current?.(); }, [root, view]);
   useLayoutEffect(() => {
@@ -1060,10 +1084,11 @@ function App() {
       pendingCheckoutPulse.current = null;
       const onArrive = () => {
         if (arrival?.root === root && arrival.hash === historyTarget.hash) setCheckoutPulse(arrival);
+        if (root && historyTarget.highlight) setContributorArrival({ root, hash: historyTarget.hash });
       };
       if (scroller) cancelHistoryScroll.current = centerHistoryRow(scroller, row, onArrive);
       else { row.scrollIntoView({ block: "center", inline: "nearest" }); onArrive(); }
-      row.focus({ preventScroll: true });
+      if (!historyTarget.keepFocus) row.focus({ preventScroll: true });
       setHistoryScroll(null);
     }
   }, [view, commits, historyTarget]);
@@ -1110,7 +1135,7 @@ function App() {
   const graphHead = repo?.head;
   const hasPendingPick = pendingPicks.length > 0;
   const pendingPickSubject = hasPendingPick ? message.trim().split("\n")[0] || "Pending commit" : "";
-  const { graphCommits, graph, tagsByCommit } = useMemo(() => {
+  const { graphCommits, graph } = useMemo(() => {
     const rows = view === "search" && query
       ? (commits ?? []).filter((commit) =>
           `${commit.subject} ${commit.author} ${commit.hash} ${commit.refs}`.toLowerCase().includes(query),
@@ -1131,20 +1156,27 @@ function App() {
         incoming_branches: [],
       });
     }
-    const tagsByCommit = new Map<string, string[]>();
-    if (view === "history") {
-      for (const { hash, refs } of rows) {
-        const tags = refs.split(", ").filter((ref) => ref.startsWith("tag: ")).map((ref) => ref.slice(5));
-        if (tags.length) tagsByCommit.set(hash, tags);
-      }
-    }
-    return { graphCommits: rows, graph: layoutHistory(rows), tagsByCommit };
+    return { graphCommits: rows, graph: layoutHistory(rows) };
   }, [commits, graphHead, hasPendingPick, pendingPickSubject, query, remoteHash, view]);
 
   const history = view === "history";
-  const tagGutter = tagsByCommit.size ? graphTagGutter : 0;
-  const compactTagGutter = tagsByCommit.size ? compactGraphTagGutter : 0;
-  const graphWidth = tagGutter + laneX(graph.width - 1) + lanePadding;
+  const graphContributorLabels = useMemo(() => {
+    const shown = !history ? [] : remoteHash ? historyContributors(commits ?? []) : contributors;
+    return new Map(shown.map(({ identity, commit }) => [commit.hash, identity]));
+  }, [history, remoteHash, commits, contributors]);
+  const graphTags = useMemo(() => {
+    const tags = new Map<string, string[]>();
+    if (history) {
+      for (const { hash, refs } of graphCommits) {
+        const names = refs.split(", ").filter((ref) => ref.startsWith("tag: ")).map((ref) => ref.slice(5));
+        if (names.length) tags.set(hash, names);
+      }
+    }
+    return tags;
+  }, [history, graphCommits]);
+  const contributorGutter = history ? graphContributorGutter : 0;
+  const compactContributorGutter = history ? compactGraphContributorGutter : 0;
+  const graphWidth = contributorGutter + laneX(graph.width - 1) + lanePadding;
   const graphThreshold = Math.max(180, graphWidth + 122);
   const historyWidth = root ? historyWidths[root] : undefined;
   const graphOnly = history && historyWidth != null && historyWidth < graphThreshold;
@@ -1344,6 +1376,18 @@ function App() {
         setNotice(message);
       },
     );
+  }
+
+  function focusHistoryCommit(hash: string, options: {
+    highlight?: boolean; keepFocus?: boolean; preserveBranch?: boolean;
+  } = {}) {
+    const { highlight, keepFocus, preserveBranch } = options;
+    setContributorArrival(null);
+    setHistoryListVisible(true);
+    setHistoryScroll({ hash, highlight, keepFocus });
+    if (!preserveBranch) setHistoryBranch(null);
+    setView("history");
+    setSelection({ kind: "show", hash });
   }
 
   function enterRepository() {
@@ -1952,7 +1996,7 @@ function App() {
           data-list={listVisible ? (graphOnly ? "graph" : "open") : "closed"}
           data-resizing-diff={resizingDiff}
           style={{
-            "--graph-list-width": `${compactTagGutter + laneX(graph.width - 1, true) + lanePadding + 20}px`,
+            "--graph-list-width": `${compactContributorGutter + laneX(graph.width - 1, true) + lanePadding + 20}px`,
             "--history-list-width": view === "history" ? `${graphWidth + 245}px` : undefined,
             "--preferred-list-width": preferredWidth == null ? undefined : `${preferredWidth}px`,
           } as CSSProperties}
@@ -2020,13 +2064,7 @@ function App() {
               setPanels((current) => ({ ...current, list: true }));
               setSelection(null);
             }}
-            onCommit={(hash) => {
-              setHistoryListVisible(true);
-              setHistoryScroll({ hash });
-              setHistoryBranch(null);
-              setView("history");
-              setSelection({ kind: "show", hash });
-            }}
+            onCommit={focusHistoryCommit}
           />
           <aside
             className="workspace-list"
@@ -2210,7 +2248,7 @@ function App() {
                         aria-label={`Review pending commit · ${description}`}
                         onClick={() => pendingPickDialog.current?.showModal()}>
                         <CommitGraphRow row={graph.rows[index]} width={graph.width} compact={graphOnly}
-                          tagGutter={graphOnly ? compactTagGutter : tagGutter} localOnly isHead={false} author="" theme={theme} />
+                          contributorGutter={graphOnly ? compactContributorGutter : contributorGutter} localOnly isHead={false} author="" theme={theme} />
                         {!graphOnly && <span className="commit-details">
                           <strong>Pending commit</strong>
                           <small className="commit-meta">{description} · View sources</small>
@@ -2218,8 +2256,11 @@ function App() {
                       </button>
                     );
                   }
-                  const tags = tagsByCommit.get(commit.hash);
-                  const graphTagLabel = tags?.length ? ` · Tags: ${tags.join(", ")}` : "";
+                  const authorLabel = commit.author ? ` · ${commit.author}` : "";
+                  const tagLabels = graphTags.get(commit.hash);
+                  const compactTags = tagLabels?.length ? ` · Tags: ${tagLabels.join(", ")}` : "";
+                  const contributorArrived = contributorArrival?.root === repo.root &&
+                    contributorArrival.hash === commit.hash && selection?.kind === "show" && selection.hash === commit.hash;
                   const incomingLabel = commit.incoming ? "Incoming · " : "";
                   const pickOrder = pendingPicks.findIndex((pick) => pick.hash === commit.hash) + 1;
                   return (
@@ -2233,11 +2274,12 @@ function App() {
                       key={commit.hash}
                       {...(view === "history" ? graphMenuEvents(commit) : {})}
                       data-commit-hash={commit.hash}
+                      data-contributor-arrived={contributorArrived || undefined}
                       data-pending-pick={pickOrder || undefined}
                       data-head={commit.hash === repo.head ? "true" : undefined}
                       aria-current={commit.hash === repo.head ? "true" : undefined}
-                      aria-label={graphOnly ? `${incomingLabel}${commit.subject || "Untitled commit"} · ${commit.hash.slice(0, 7)}${graphTagLabel}` : undefined}
-                      title={graphOnly ? `${commit.hash === repo.head ? "HEAD · " : ""}${incomingLabel}${commit.subject || "Untitled commit"} · ${commit.hash.slice(0, 7)}${graphTagLabel}` : undefined}
+                      aria-label={graphOnly ? `${incomingLabel}${commit.subject || "Untitled commit"} · ${commit.hash.slice(0, 7)}${authorLabel}${compactTags}` : undefined}
+                      title={graphOnly ? `${commit.hash === repo.head ? "HEAD · " : ""}${incomingLabel}${commit.subject || "Untitled commit"} · ${commit.hash.slice(0, 7)}${authorLabel}${compactTags}` : undefined}
                       aria-pressed={
                         selection?.kind === "show" &&
                         selection.hash === commit.hash
@@ -2260,8 +2302,9 @@ function App() {
                           row={graph.rows[index]}
                           width={graph.width}
                           compact={graphOnly}
-                          tagGutter={graphOnly ? compactTagGutter : tagGutter}
-                          tags={tags}
+                          contributorGutter={graphOnly ? compactContributorGutter : contributorGutter}
+                          contributorId={graphContributorLabels.get(commit.hash)}
+                          tags={tagLabels}
                           localOnly={commit.local_only}
                           incoming={commit.incoming}
                           incomingForPull={commit.incoming_for_pull}
@@ -2430,6 +2473,24 @@ function App() {
                   {diffSelection.staged ? "Staged" : "Working tree"}
                 </span>
               )}
+              {contributorNavigation && (
+                <div className="diff-contributor-navigation" role="group"
+                  aria-label={`Commits by ${contributorNavigation.name}`}>
+                  {([
+                    ["Newer", contributorNavigation.newer, ChevronUp],
+                    ["Older", contributorNavigation.older, ChevronDown],
+                  ] as const).map(([direction, target, Icon]) => (
+                    <button type="button" key={direction} aria-disabled={!target}
+                      aria-label={`${direction} commit by ${contributorNavigation.name}`}
+                      title={target?.subject || `${direction} commit by ${contributorNavigation.name}`}
+                      onClick={() => {
+                        if (target) focusHistoryCommit(target.hash, { highlight: true, keepFocus: true, preserveBranch: true });
+                      }}>
+                      <Icon size={14} aria-hidden="true" />
+                    </button>
+                  ))}
+                </div>
+              )}
               {diffSelection?.kind === "show" && diff && (
                 <CommitActions key={diffSelection.hash} inert={loadingDiff}>
                   {commitCommands(repo, diffSelection.hash, selectedCommit)}
@@ -2477,6 +2538,7 @@ function App() {
                     : "Select a commit to inspect its changes."}
               </p>
             )}
+            <ContributorStrip key={repo.root} contributors={contributors} onCommit={(hash) => focusHistoryCommit(hash, { highlight: true })} />
           </section>
         </div>
       )}

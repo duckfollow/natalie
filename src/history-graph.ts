@@ -1,6 +1,7 @@
 export type Commit = {
   hash: string;
   author: string;
+  author_email?: string;
   date: string;
   subject: string;
   parents: string[];
@@ -11,6 +12,24 @@ export type Commit = {
   incoming_for_pull: boolean;
   incoming_branches: string[];
 };
+
+export function contributorIdentity({ author, author_email }: Commit) {
+  return author_email?.trim().toLowerCase() || author.trim();
+}
+
+export function historyContributors(commits: readonly Commit[]) {
+  const latest = new Map<string, Commit>();
+  for (const commit of commits) {
+    const identity = contributorIdentity(commit);
+    if (!identity) continue;
+    const previous = latest.get(identity);
+    if (!previous || Date.parse(commit.date) > Date.parse(previous.date)) {
+      latest.set(identity, commit);
+    }
+  }
+  return Array.from(latest, ([identity, commit]) => ({ identity, commit }))
+    .sort((a, b) => Date.parse(b.commit.date) - Date.parse(a.commit.date));
+}
 
 type Lane = { hash: string; sourceHash?: string; color: number; dashed?: boolean; incoming?: boolean; incomingForPull?: boolean; incomingBranches?: string[] };
 type Edge = {

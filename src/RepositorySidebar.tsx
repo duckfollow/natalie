@@ -359,7 +359,9 @@ export function RepositorySidebar({
           )}
         </Section>
       </div>
-      <div className="repo-footer-tools"><RepositoryInfo /><RepositorySettings key={root} root={root} /></div>
+      <footer className="repo-footer">
+        <div className="repo-footer-tools"><RepositoryInfo /><RepositorySettings key={root} root={root} /></div>
+      </footer>
       {menu && createPortal(
         <div
           ref={menuContainer}

@@ -11,7 +11,7 @@
     "build": "tauri build"
   },
   "dependencies": {
-    "@huggingface/transformers": "^3.8.1",
+    "@huggingface/transformers": "^4.3.2",
     "@tauri-apps/api": "^2",
     "@tauri-apps/plugin-dialog": "^2",
     "lucide-react": "^1.72.0",
@@ -24,8 +24,5 @@
     "@types/react-dom": "^19",
     "typescript": "~5.9.3",
     "vite": "^6"
-  },
-  "overrides": {
-    "sharp": "^0.35.0"
   }
 }

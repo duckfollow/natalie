@@ -1,5 +1,6 @@
 import { Crown, Tag } from "lucide-react";
-import { Fragment, type CSSProperties } from "react";
+import { Fragment } from "react";
+import { authorInitials, ContributorAvatar } from "./ContributorAvatar";
 import type { layoutHistory } from "./history-graph";
 
 const laneColors = [
@@ -20,19 +21,11 @@ const lightLaneColors = [
   "#775719",
   "#3e702c",
 ];
-function tagColor(name: string, colors: readonly string[]) {
-  let hash = 0;
-  for (const character of name) {
-    hash = (Math.imul(hash, 31) + character.codePointAt(0)!) >>> 0;
-  }
-  return colors[hash % colors.length];
-}
-
 const laneStep = 28;
 export const lanePadding = 17;
-const tagLaneGap = 24;
-export const graphTagGutter = 136 + tagLaneGap;
-export const compactGraphTagGutter = 96 + tagLaneGap;
+const contributorLaneGap = 24;
+export const graphContributorGutter = 192 + contributorLaneGap;
+export const compactGraphContributorGutter = 136 + contributorLaneGap;
 export const laneX = (lane: number, compact = false) => lanePadding + lane * (compact ? 18 : laneStep);
 
 export function CommitGraphRow({
@@ -41,7 +34,8 @@ export function CommitGraphRow({
   author,
   theme,
   compact,
-  tagGutter = 0,
+  contributorGutter = 0,
+  contributorId,
   tags,
   localOnly,
   incoming = false,
@@ -60,8 +54,9 @@ export function CommitGraphRow({
   width: number;
   author: string;
   compact: boolean;
-  tagGutter?: number;
-  tags?: string[];
+  contributorGutter?: number;
+  contributorId?: string;
+  tags?: readonly string[];
   localOnly: boolean;
   incoming?: boolean;
   incomingForPull?: boolean;
@@ -79,17 +74,11 @@ export function CommitGraphRow({
   const colors = theme === "light" ? lightLaneColors : laneColors;
   const nodeColor = colors[row.color % colors.length];
   const halfRow = compact ? 16 : 38;
-  const graphWidth = tagGutter + laneX(width - 1, compact) + lanePadding;
+  const graphWidth = contributorGutter + laneX(width - 1, compact) + lanePadding;
   const nodeX = laneX(row.index, compact);
-  const tagLabel = tags?.join(", ");
-  const firstTagColor = tags?.length ? tagColor(tags[0], colors) : undefined;
-  const initials = author
-    .trim()
-    .split(/\s+/)
-    .slice(0, 2)
-    .map((word) => Array.from(word)[0] ?? "")
-    .join("")
-    .toLocaleUpperCase();
+  const initials = authorInitials(author);
+  const visibleTags = tags?.slice(0, compact || contributorId ? 1 : 2) ?? [];
+  const extraTags = (tags?.length ?? 0) - visibleTags.length;
 
   return (
     <span
@@ -98,7 +87,7 @@ export function CommitGraphRow({
       style={{ width: graphWidth, height: halfRow * 2 }}
     >
       <svg width={graphWidth} height={halfRow * 2}
-        viewBox={`${-tagGutter} 0 ${graphWidth} ${halfRow * 2}`} fill="none" strokeLinejoin="round">
+        viewBox={`${-contributorGutter} 0 ${graphWidth} ${halfRow * 2}`} fill="none" strokeLinejoin="round">
         {row.edges.map((edge, index) => {
           const from = laneX(edge.from, compact);
           const to = laneX(edge.to, compact);
@@ -143,26 +132,28 @@ export function CommitGraphRow({
           );
         })}
       </svg>
-      {tagLabel && (
-        <span className="commit-graph-tag-row"
-          style={{ right: graphWidth - tagGutter - nodeX, color: firstTagColor }}>
-          <span className="commit-ref commit-graph-tag" data-kind="tag"
-            style={{
-              maxWidth: tagGutter - tagLaneGap - 4,
-              "--ref-color": firstTagColor,
-            } as CSSProperties}
-            title={tagLabel}>
-            <Tag size={12} aria-hidden="true" />
-            <span>
-              {tags?.map((tag, index) => (
-                <Fragment key={tag}>
-                  {index > 0 && ", "}
-                  <span style={{ color: tagColor(tag, colors) }}>{tag}</span>
-                </Fragment>
-              ))}
-            </span>
+      {(contributorId || Boolean(tags?.length)) && (
+        <span className="graph-contributor-row" style={{ right: graphWidth - contributorGutter - nodeX }}>
+          <span className="graph-commit-labels" style={{ maxWidth: contributorGutter - contributorLaneGap - 4 }}>
+            {contributorId && (
+              <span className="graph-commit-badge graph-contributor-label" title={author}>
+                <ContributorAvatar name={author} identity={contributorId} />
+                <span>{author || "Unknown author"}</span>
+              </span>
+            )}
+            {tags && (
+              <span className="graph-commit-tags" title={tags.join(", ")}>
+                {visibleTags.map((tag) => (
+                  <span className="graph-commit-badge graph-commit-tag" key={tag}>
+                    <Tag size={12} aria-hidden="true" />
+                    <span>{tag}</span>
+                  </span>
+                ))}
+                {extraTags > 0 && <span className="graph-commit-badge graph-commit-tag-count">+{extraTags}</span>}
+              </span>
+            )}
           </span>
-          <span className="commit-tag-connector" />
+          <span className="graph-contributor-connector" />
         </span>
       )}
       <span
@@ -170,7 +161,7 @@ export function CommitGraphRow({
         data-incoming-for-pull={incomingForPull || undefined}
         data-branch-pull-preview={pullPreviewBranch && incomingBranches.includes(pullPreviewBranch) ? true : undefined}
         style={{
-          left: tagGutter + nodeX,
+          left: contributorGutter + nodeX,
           background: (localOnly || incoming) ? (compact ? "var(--surface)" : "var(--panel)") : nodeColor,
           border: localOnly || incoming ? `2px solid ${nodeColor}` : undefined,
           color: localOnly || incoming ? nodeColor : undefined,

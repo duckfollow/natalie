@@ -25,6 +25,7 @@ struct Change {
 struct Commit {
     hash: String,
     author: String,
+    author_email: String,
     date: String,
     subject: String,
     parents: Vec<String>,
@@ -312,7 +313,7 @@ fn history(
         "-n",
         &limit,
         &skip,
-        "--format=%H%x00%an%x00%aI%x00%s%x00%P%x00%D",
+        "--format=%H%x00%an%x00%aI%x00%s%x00%P%x00%D%x00%aE",
     ];
     args.extend_from_slice(revisions);
     args.push("--");
@@ -325,10 +326,11 @@ fn history(
     let origin_only = origin_only_commits(path, branches)?;
     let fields: Vec<_> = log.strip_suffix('\0').unwrap_or(&log).split('\0').collect();
     Ok(fields
-        .chunks_exact(6)
+        .chunks_exact(7)
         .map(|record| Commit {
             hash: record[0].to_owned(),
             author: record[1].to_owned(),
+            author_email: record[6].to_owned(),
             date: record[2].to_owned(),
             subject: record[3].to_owned(),
             parents: record[4].split_whitespace().map(str::to_owned).collect(),
@@ -810,9 +812,41 @@ fn image_preview(root: &Path, path: &str, staged: bool) -> Result<ImagePreview, 
     Ok(ImagePreview { before, after })
 }
 
+fn check_untracked_diff_path(root: &Path, path: &str) -> Result<(), String> {
+    let relative = Path::new(path);
+    if path.is_empty()
+        || !relative.components().all(|part| matches!(part, std::path::Component::Normal(_)))
+    {
+        return Err("Select an untracked file inside the repository.".into());
+    }
+
+    let root = root.canonicalize().map_err(|error| error.to_string())?;
+    let worktree = git(&root, &["rev-parse", "--show-toplevel"])?;
+    let worktree = Path::new(worktree.strip_suffix('\n').unwrap_or(&worktree))
+        .canonicalize()
+        .map_err(|error| error.to_string())?;
+    let file = root.join(relative);
+    let parent = file.parent().ok_or("Invalid untracked file path.")?;
+    let inside_worktree = parent.canonicalize().is_ok_and(|parent| parent.starts_with(&worktree));
+    let is_file = file.symlink_metadata().is_ok_and(|metadata| {
+        metadata.is_file() || metadata.file_type().is_symlink()
+    });
+    if root != worktree || !inside_worktree || !is_file {
+        return Err("Select an untracked file inside the repository.".into());
+    }
+
+    let untracked = git(&root, &["ls-files", "--others", "--exclude-standard", "-z", "--", path])?;
+    if !untracked.split('\0').any(|entry| entry == path) {
+        return Err("This file is no longer untracked. Refresh and try again.".into());
+    }
+    Ok(())
+}
+
 fn file_diff(root: &Path, path: &str, staged: bool, untracked: bool) -> Result<String, String> {
     let mut args = vec!["diff", "--no-ext-diff", "--no-textconv", "--no-color"];
     if untracked {
+        check_untracked_diff_path(root, path)?;
+        let path = if path == "-" { "./-" } else { path };
         args.extend(["--no-index", "--", "/dev/null", path]);
     } else {
         if staged {
@@ -907,6 +941,18 @@ fn remote_url_display(value: &str) -> (String, bool) {
     (url.to_string(), embedded)
 }
 
+fn open_config_lock(lock: &Path) -> Result<std::fs::File, String> {
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    options.open(lock)
+        .map_err(|_| "Git configuration is locked. Try again after other Git operations finish.".into())
+}
+
 fn migrate_origin_credential(root: &Path, username: &str, token: &str, expected_url: &str) -> Result<(), String> {
     migrate_origin_with(root, username, token, expected_url, |url| {
         let input = format!("url={url}\nusername={username}\npassword={token}\n\n");
@@ -935,11 +981,9 @@ fn migrate_origin_with(root: &Path, username: &str, token: &str, expected_url: &
     let directory = git(root, &["rev-parse", "--path-format=absolute", "--git-common-dir"])?;
     let config = Path::new(directory.trim_end()).join("config");
     let lock = config.with_extension("lock");
-    let mut file = std::fs::OpenOptions::new().write(true).create_new(true).open(&lock)
-        .map_err(|_| "Git configuration is locked. Try again after other Git operations finish.")?;
+    let mut file = open_config_lock(&lock)?;
     let result = (|| {
         file.write_all(&std::fs::read(&config).map_err(|_| "Could not read Git configuration.")?).map_err(|_| "Could not prepare Git configuration.")?;
-        std::fs::set_permissions(&lock, std::fs::metadata(&config).map_err(|_| "Could not read Git configuration permissions.")?.permissions()).map_err(|_| "Could not preserve Git configuration permissions.")?;
         let path = lock.to_str().ok_or("Git config path is not valid UTF-8.")?;
         let set = |key: &str, value: &str| git(root, &["config", "--file", path, "--replace-all", key, value]).map_err(|_| "Could not prepare authentication settings.");
         set("remote.origin.url", &clean)?;
@@ -949,6 +993,7 @@ fn migrate_origin_with(root: &Path, username: &str, token: &str, expected_url: &
         set(&format!("{scope}.username"), username)?;
         set(&format!("{scope}.helper"), "")?;
         git(root, &["config", "--file", path, "--add", &format!("{scope}.helper"), "osxkeychain"]).map_err(|_| "Could not prepare Keychain settings.")?;
+        std::fs::set_permissions(&lock, std::fs::metadata(&config).map_err(|_| "Could not read Git configuration permissions.")?.permissions()).map_err(|_| "Could not preserve Git configuration permissions.")?;
         approve(&url)?;
         std::fs::rename(&lock, &config).map_err(|_| "Authentication saved, but could not update origin. Retry to finish.".to_owned())
     })();
@@ -1132,16 +1177,15 @@ fn set_commit_identity(root: &Path, name: &str, email: &str) -> Result<(), Strin
     let directory = git(root, &["rev-parse", "--path-format=absolute", "--git-common-dir"])?;
     let config = Path::new(directory.trim_end()).join("config");
     let lock = config.with_extension("lock");
-    let mut file = std::fs::OpenOptions::new().write(true).create_new(true).open(&lock)
-        .map_err(|_| "Git configuration is locked. Try again after other Git operations finish.")?;
+    let mut file = open_config_lock(&lock)?;
     let result = (|| {
         let bytes = std::fs::read(&config).map_err(|error| error.to_string())?;
         file.write_all(&bytes).map_err(|error| error.to_string())?;
-        let permissions = std::fs::metadata(&config).map_err(|error| error.to_string())?.permissions();
-        std::fs::set_permissions(&lock, permissions).map_err(|error| error.to_string())?;
         let path = lock.to_str().ok_or("Git config path is not valid UTF-8.")?;
         git(root, &["config", "--file", path, "--replace-all", "user.name", name])?;
         git(root, &["config", "--file", path, "--replace-all", "user.email", email])?;
+        let permissions = std::fs::metadata(&config).map_err(|error| error.to_string())?.permissions();
+        std::fs::set_permissions(&lock, permissions).map_err(|error| error.to_string())?;
         std::fs::rename(&lock, &config).map_err(|error| error.to_string())
     })();
     if result.is_err() { let _ = std::fs::remove_file(lock); }
@@ -1674,6 +1718,42 @@ mod tests {
         git(folder, &["config", "commit.gpgsign", "false"]).unwrap();
         git(folder, &["config", "core.hooksPath", "/dev/null"]).unwrap();
         repository
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn untracked_diff_is_limited_to_files_in_the_worktree() {
+        let repo = test_repository();
+        let outside = test_repository();
+        let root = repo.0.as_path();
+        let outside_file = outside.0.join("outside.txt");
+        std::fs::write(&outside_file, "outside content\n").unwrap();
+        std::fs::write(root.join("normal.txt"), "worktree content\n").unwrap();
+        std::fs::write(root.join("-"), "literal dash file\n").unwrap();
+        std::os::unix::fs::symlink(&outside.0, root.join("linked-folder")).unwrap();
+        std::os::unix::fs::symlink(&outside_file, root.join("linked-file")).unwrap();
+
+        assert!(file_diff(root, "normal.txt", false, true).unwrap().contains("+worktree content"));
+        assert!(file_diff(root, "-", false, true).unwrap().contains("+literal dash file"));
+        let symlink = file_diff(root, "linked-file", false, true).unwrap();
+        assert!(symlink.contains("120000"));
+        assert!(!symlink.contains("outside content"));
+        for path in [outside_file.to_str().unwrap(), "../outside.txt", "linked-folder/outside.txt", ".git/config"] {
+            assert!(file_diff(root, path, false, true).is_err(), "unexpected diff for {path}");
+        }
+        git(root, &["add", "--", "normal.txt"]).unwrap();
+        assert!(file_diff(root, "normal.txt", false, true).is_err());
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn git_config_lock_is_private_as_soon_as_it_is_created() {
+        use std::os::unix::fs::PermissionsExt;
+        let repo = test_repository();
+        let lock = repo.0.join(".git/config.lock");
+        let file = open_config_lock(&lock).unwrap();
+        assert_eq!(file.metadata().unwrap().permissions().mode() & 0o077, 0);
+        assert!(open_config_lock(&lock).is_err());
     }
 
     #[test]
